@@ -19,24 +19,25 @@ Phases 0-6 are verified. Phase 7 operational-readiness work is implemented and l
 
 ## Local Setup
 
-Requirements: Python 3.12, Node.js 24, npm, Docker, and Docker Compose. Commands below run from the repository root unless otherwise stated.
+Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/), Python 3.12, Node.js 24, npm, Docker, and Docker Compose. Commands below run from the repository root unless otherwise stated.
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt
+uv sync --locked
 npm --prefix frontend ci
 docker compose --env-file .env.example up -d --wait
-.venv/bin/flask --env-file .env.example --app givvi db-upgrade
+uv run --locked flask --env-file .env.example --app givvi db-upgrade
 ```
 
-If the host lacks Python's `ensurepip` and already has `uv`, use `uv venv .venv --allow-existing --seed` to create the environment, then install requirements with pip as above. Otherwise install the OS's Python venv support before retrying.
+`uv sync` creates and manages `.venv`, installing runtime and development dependencies from `uv.lock`; no activation or pip is needed. The `.python-version` file selects Python 3.12, which uv can download if missing. For a runtime-only environment, use `uv sync --locked --no-dev` and `uv run --locked --no-dev` to avoid installing development tools.
+
+Declare exact dependency pins in `pyproject.toml` using `uv add 'package==version'` (or `uv add --dev 'package==version'` for development tools). Commit both `pyproject.toml` and `uv.lock`. After manually editing dependencies, run `uv lock` and `uv sync --locked`. CI and the production image reject stale lockfiles rather than resolving new versions.
 
 The example environment contains local-only placeholders, including an example outbox encryption key. For personal development configuration, use an ignored `.env` and set matching `POSTGRES_PASSWORD` and `GIVVI_DATABASE_URL` values. Generate a private Fernet key for `GIVVI_OUTBOX_KEY`; do not use example values in deployment or commit secrets. Changing that key while messages are queued makes those payloads unreadable. Change port settings and the database URL together if local ports are occupied. Never point integration tests at a production database.
 
 Start the API, frontend, and email worker in separate terminals:
 
 ```bash
-.venv/bin/flask --env-file .env.example --app givvi run --host 127.0.0.1 --port 5000 --no-reload
+uv run --locked flask --env-file .env.example --app givvi run --host 127.0.0.1 --port 5000 --no-reload
 ```
 
 ```bash
@@ -44,7 +45,7 @@ npm --prefix frontend run dev
 ```
 
 ```bash
-.venv/bin/flask --env-file .env.example --app givvi mail-worker --watch
+uv run --locked flask --env-file .env.example --app givvi mail-worker --watch
 ```
 
 The worker is required for password-reset and email-change messages, not signup. For a single delivery batch, omit `--watch`.
@@ -59,10 +60,10 @@ For a personal `.env`, use that file instead of `.env.example` with Flask and Do
 ## Checks
 
 ```bash
-.venv/bin/python -m pytest -q
-.venv/bin/python -m flake8 givvi tests migrations
-.venv/bin/python -m isort --check-only givvi tests migrations
-GIVVI_TEST_DATABASE_URL=postgresql+psycopg://givvi:replace-with-local-password@127.0.0.1:5433/givvi .venv/bin/python -m pytest -m integration -q
+uv run --locked pytest -q
+uv run --locked flake8 givvi tests migrations
+uv run --locked isort --check-only givvi tests migrations
+GIVVI_TEST_DATABASE_URL=postgresql+psycopg://givvi:replace-with-local-password@127.0.0.1:5433/givvi uv run --locked pytest -m integration -q
 npm --prefix frontend test
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
@@ -133,7 +134,7 @@ Screenshots and failure traces are written under the ignored frontend test-resul
 3. As a claimed participant, open the event and select another claimed participant's wishlist. Confirm the roster name and event budget are shown, account names/emails are not, and the view has no edit, reorder, delete, reservation, or purchase controls.
 4. Check gifts above, equal to, and below the event budget in the matching currency, plus a gift in the other currency and an unknown-price gift. Only a matching-currency price above budget should be highlighted.
 5. As the admin, release a claim while drawing is disabled. Confirm the former member can no longer open event-scoped wishlists. Check the owner and participant views on desktop and a narrow mobile viewport in both languages.
-6. Run `.venv/bin/pytest -q`, the PostgreSQL integration suite with `GIVVI_TEST_DATABASE_URL` configured, and `npm --prefix frontend test`. Review the Phase 4 checkpoint before authorizing Phase 5.
+6. Run `uv run --locked pytest -q`, the PostgreSQL integration suite with `GIVVI_TEST_DATABASE_URL` configured, and `npm --prefix frontend test`. Review the Phase 4 checkpoint before authorizing Phase 5.
 
 ## Phase 5 Review
 
@@ -142,7 +143,7 @@ Screenshots and failure traces are written under the ignored frontend test-resul
 3. As each claimed participant, reveal the recipient from that participant's account. In a three-entry draw with two claimed givers, confirm one can reveal the unclaimed roster name. Repeat the action or reload; the same recipient remains visible only to that account.
 4. After at least one participant reveals, reset the drawing after reading and accepting the warning. Confirm the old assignments are removed, drawing is disabled, and roster/claim controls become available again.
 5. Enable a new draw and have every claimed participant reveal again. Confirm the old recipient is no longer returned by the API and the admin can still reset again. Check English and Polish on desktop and a narrow mobile viewport.
-6. Run `.venv/bin/python -m pytest -q`, the PostgreSQL integration suite, `npm --prefix frontend test`, and the browser suite. Review the Phase 5 checkpoint before authorizing Phase 6.
+6. Run `uv run --locked pytest -q`, the PostgreSQL integration suite, `npm --prefix frontend test`, and the browser suite. Review the Phase 5 checkpoint before authorizing Phase 6.
 
 ## Phase 6 Review
 
@@ -151,13 +152,13 @@ Screenshots and failure traces are written under the ignored frontend test-resul
 3. Enable a draw, reveal a recipient, then archive or cancel the event. Confirm the participant can still read the same previously revealed recipient, while a participant who has not revealed cannot reveal after the transition.
 4. Try deleting an account that still administers an active or archived event and confirm it is rejected. Cancel the event, then delete with the current password. Confirm sessions are revoked, the canceled event remains, participant names become “Deleted user,” and assignments do not change.
 5. Confirm a draw cannot be deleted until reset, including after a reveal; after reset, event deletion is available. Check English and Polish on desktop and a narrow mobile viewport.
-6. Run `.venv/bin/python -m pytest -q`, the PostgreSQL integration suite, `npm --prefix frontend test`, and the browser suite. Review the Phase 6 checkpoint before authorizing Phase 7.
+6. Run `uv run --locked pytest -q`, the PostgreSQL integration suite, `npm --prefix frontend test`, and the browser suite. Review the Phase 6 checkpoint before authorizing Phase 7.
 
 ## Account Deletion and Backups
 
 Account deletion removes live profile, wishlist, credential, token, and queued account-message data. Retained event assignments are preserved, and claimed roster entries use the neutral “Deleted user” label. The `account_deletion_records` table retains only the opaque user ID and deletion timestamp so a restored snapshot can be sanitized again.
 
-Backups containing deleted profile data must expire within 30 days. Before restoring a snapshot, load the latest separately retained copy of `account_deletion_records` into the restored database, then run `.venv/bin/flask --env-file .env --app givvi reapply-account-deletions` before reopening access. The replay is idempotent and cancels/detaches any restored event still owned by a deleted account. Keep ledger exports access-controlled and separate from restorable snapshots; automated off-site ledger capture and backup restoration remain Phase 7 deployment gates. Logical deletion from the active database does not erase older retained backups immediately.
+Backups containing deleted profile data must expire within 30 days. Before restoring a snapshot, load the latest separately retained copy of `account_deletion_records` into the restored database, then run `uv run --locked flask --env-file .env --app givvi reapply-account-deletions` before reopening access. The replay is idempotent and cancels/detaches any restored event still owned by a deleted account. Keep ledger exports access-controlled and separate from restorable snapshots; automated off-site ledger capture and backup restoration remain Phase 7 deployment gates. Logical deletion from the active database does not erase older retained backups immediately.
 
 ## Phase 7 Readiness
 
@@ -167,6 +168,6 @@ The Phase 7 implementation has local test, container-build, dependency/image-sca
 
 Admin transfer has been removed. New events keep their creator as administrator. No schema migration is needed for this change; previously transferred events keep their current administrator because the original creator was not stored separately.
 
-Stop the API and email worker, run `.venv/bin/flask --env-file .env.example --app givvi db-upgrade`, then restart both. The forward migration retains users/passwords, removes registration-verification state, and invalidates old signup tokens. The worker purges obsolete queued account emails instead of sending dead links. Existing accounts can sign in without an onboarding step. Downgrading restores the old schema but cannot restore removed tokens or previous verification timestamps.
+Stop the API and email worker, run `uv run --locked flask --env-file .env.example --app givvi db-upgrade`, then restart both. The forward migration retains users/passwords, removes registration-verification state, and invalidates old signup tokens. The worker purges obsolete queued account emails instead of sending dead links. Existing accounts can sign in without an onboarding step. Downgrading restores the old schema but cannot restore removed tokens or previous verification timestamps.
 
 Stop development servers with Ctrl+C and stop dependencies with `docker compose --env-file .env.example down`. Database storage is retained; do not remove the volume unless you deliberately want to erase local data.

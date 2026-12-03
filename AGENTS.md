@@ -61,8 +61,8 @@ def my_function(param1: int, param2: str, param3: float) -> None:
 
 - Use virtual environments to manage dependencies and isolate project environments.
 - virtual environment directory `.venv` or `.venv3.13`
-- Use pip for package management and requirements.txt for listing dependencies.
-- dependencies should be listed with fixed version
+- Use uv for package management and pyproject.toml for listing dependencies.
+- Dependencies should be listed with fixed versions; commit uv.lock and use uv sync --locked.
 - main package should be named as project
 
 # Python Codebase Tests Design

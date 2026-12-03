@@ -45,7 +45,7 @@ Restrict the host directory and files to the deployment operator and Docker runt
 ```bash
 umask 077
 install -d -m 0700 "$GIVVI_SECRETS_DIR"
-.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > "$GIVVI_SECRETS_DIR/outbox_key"
+uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > "$GIVVI_SECRETS_DIR/outbox_key"
 openssl rand -hex 32 > "$GIVVI_SECRETS_DIR/metrics_token"
 ```
 
