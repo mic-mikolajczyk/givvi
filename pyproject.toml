@@ -22,6 +22,7 @@ dev = [
     "flake8==7.3.0",
     "isort==6.0.1",
     "pip-audit==2.9.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv]
@@ -34,5 +35,41 @@ addopts = "-m 'not integration'"
 markers = ["integration: requires a real PostgreSQL database"]
 
 [tool.isort]
+virtual_env = ".venv"
 profile = "google"
+src_paths = ["aircraft", "tests", "tests_integration"]
 line_length = 125
+
+[tool.ruff]
+target-version = "py313"
+line-length = 125
+
+[tool.ruff.lint]
+preview = true
+select = [
+    "E",        # pycodestyle errors
+    "F",        # Pyflakes
+    "I",        # import sorting
+    "PLR2004",  # pylint: No Magic Numbers
+    "C901",     # cyclomatic complexity
+    # Checks which are not obligatory for for release but worth considering
+    # "PL",     # pylint
+    # "W",      # pycodestyle warnings
+    # "B",      # flake8-bugbear
+    # "UP",     # pyupgrade
+    # "SIM",    # simplification
+]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
+
+[tool.ruff.lint.isort]
+# Google style requirement for import sorting
+force-single-line = true
+force-sort-within-sections = true
+order-by-type = false
+single-line-exclusions = ["typing"]
+
+[tool.ruff.format]
+skip-magic-trailing-comma = false
