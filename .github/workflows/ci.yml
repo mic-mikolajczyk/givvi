@@ -41,34 +41,37 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-          cache: pip
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.12.17'
+          enable-cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install backend dependencies
-        run: python -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt
+        run: uv sync --locked
       - name: Check Python style
-        run: .venv/bin/python -m flake8 givvi tests migrations && .venv/bin/python -m isort --check-only givvi tests migrations
+        run: uv run --locked flake8 givvi tests migrations && uv run --locked isort --check-only givvi tests migrations
       - name: Run backend tests
         env:
           GIVVI_ROLLBACK_REF: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
-        run: .venv/bin/python -m pytest -q && .venv/bin/python -m pytest -m integration -q
+        run: uv run --locked pytest -q && uv run --locked pytest -m integration -q
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
       - name: Check frontend
         run: npm --prefix frontend run lint && npm --prefix frontend test && npm --prefix frontend run build
       - name: Audit dependencies
-        run: .venv/bin/pip-audit --local --progress-spinner off && npm --prefix frontend audit --audit-level=high
+        run: uv run --locked pip-audit --local --progress-spinner off && npm --prefix frontend audit --audit-level=high
       - name: Install browser
         working-directory: frontend
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
         run: |
-          .venv/bin/flask --app givvi db-upgrade
-          .venv/bin/flask --app givvi mail-worker --watch &
+          uv run --locked flask --app givvi db-upgrade
+          uv run --locked flask --app givvi mail-worker --watch &
           worker_pid=$!
           trap 'kill "$worker_pid"' EXIT
           npm --prefix frontend run test:e2e
