@@ -72,6 +72,13 @@ class Gift(Base):
     position: Mapped[int] = mapped_column(Integer)
 
 
+class GiftReservation(Base):
+    __tablename__ = "gift_reservations"
+
+    gift_id: Mapped[str] = mapped_column(ForeignKey("gifts.id", ondelete="CASCADE"), primary_key=True)
+    reserver_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
 class LoginSession(Base):
     __tablename__ = "login_sessions"
 

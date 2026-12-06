@@ -9,11 +9,22 @@ from sqlalchemy.orm import Session
 
 from givvi.errors import ApiError
 from givvi.models import Gift
+from givvi.models import GiftReservation
 from givvi.models import User
 from givvi.models import Wishlist
 
 MAX_GIFTS = 200
 MAX_GIFT_PRICE = Decimal("999999.99")
+RESERVATION_LOCK_NAMESPACE = 0x47495656
+RESERVATION_LOCK_KEY = 1
+
+
+def lock_reservation_access(database: Session) -> None:
+    dialect = database.get_bind().dialect.name
+    if dialect == "postgresql":
+        database.execute(select(func.pg_advisory_xact_lock(RESERVATION_LOCK_NAMESPACE, RESERVATION_LOCK_KEY)))
+    elif dialect != "sqlite":
+        raise RuntimeError(f"Reservation locking is not supported for {dialect}")
 
 
 def wishlist_for_user(database: Session, user: User, lock: bool = False) -> Wishlist:
@@ -43,6 +54,26 @@ def gift_view(gift: Gift) -> dict:
         "link": gift.link,
         "position": gift.position,
     }
+
+
+def viewer_gifts(database: Session, wishlist: Wishlist, user_id: str) -> list[dict]:
+    items = gifts(database, wishlist)
+    reservations = {
+        reservation.gift_id: reservation.reserver_id
+        for reservation in database.scalars(
+            select(GiftReservation).where(GiftReservation.gift_id.in_([gift.id for gift in items]))
+        )
+    }
+    return [
+        {
+            **gift_view(gift),
+            "reservation": (
+                "available" if gift.id not in reservations else
+                "mine" if reservations[gift.id] == user_id else "reserved"
+            ),
+        }
+        for gift in items
+    ]
 
 
 def validate_gift_fields(body: dict, existing: Gift | None = None) -> dict:

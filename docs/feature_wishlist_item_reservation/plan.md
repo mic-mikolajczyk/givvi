@@ -36,42 +36,48 @@ This is a dependency-ordered backlog, not a release schedule. It refines the exi
 
 ### Step 0.1: Trace the existing flows
 
-- [ ] P0.1a: Trace participant wishlist access, including claimed users, owner access through an event, event admin without a participant claim, and archived/cancelled events.
-- [ ] P0.1b: Identify every operation that can remove an access path: claim correction, participant removal, event deletion, account deletion, and any other existing membership-changing path.
-- [ ] P0.1c: Identify owner-facing serializers, errors, polling, and gift deletion paths so that reservation data cannot leak through them.
-- [ ] P0.1d: Design a transaction and lock ordering strategy that coordinates reservation creation with access removal and item deletion, including changes to different shared events.
+- [x] P0.1a: Trace participant wishlist access, including claimed users, owner access through an event, event admin without a participant claim, and archived/cancelled events.
+- [x] P0.1b: Identify every operation that can remove an access path: claim correction, participant removal, event deletion, account deletion, and any other existing membership-changing path.
+- [x] P0.1c: Identify owner-facing serializers, errors, polling, and gift deletion paths so that reservation data cannot leak through them.
+- [x] P0.1d: Design a transaction and lock ordering strategy that coordinates reservation creation with access removal and item deletion, including changes to different shared events.
+
+The findings and proposed transaction contract are recorded in [ADR-021](../adr.md#adr-021-global-wishlist-reservations--phase-0-proposal). The design requires user review and PostgreSQL race verification; it is not an implemented guarantee.
 
 **Acceptance:** The implementation uses the same definition of wishlist access for reads, reservation actions, and loss-of-access cleanup. The concurrency strategy prevents a reservation from surviving loss of its final access path and avoids introducing unsafe lock ordering.
 
 ### Phase 0 Verification Checkpoint
 
-- [ ] Review the access-path and transaction design against the privacy, archived/cancelled event, and all-access-lost requirements.
-- [ ] Identify required database migration and any ADR or operational changes before implementation.
+- [x] Review the access-path and transaction design against the privacy, archived/cancelled event, and all-access-lost requirements. Approved by the user on 2026-12-04; concurrency remains to be verified during implementation.
+- [x] Identify required database migration and any ADR or operational changes before implementation.
 
 ## Phase 1: Persist and Authorize Global Reservations
 
 **Outcome:** The backend can safely create, display, and cancel a global reservation. Depends on Phase 0.
 
+**Interim safety gate:** The Phase 1 endpoints and viewer projection are available only when Flask is in testing mode and `RESERVATIONS_TEST_MODE` is enabled. They are unavailable in normal application operation until Phase 2 coordinates every membership-changing path and implements access-loss cleanup. The migration itself can be applied independently.
+
 ### Step 1.1: Add reservation persistence
 
-- [ ] P1.1a: Add a migration and model for an active reservation associated with a gift and reserver, independent of events.
-- [ ] P1.1b: Enforce at most one active reservation per gift in the database; remove reservations when the gift or reserver is deleted.
-- [ ] P1.1c: Verify upgrade and downgrade behavior and existing gift/account deletion constraints.
+- [x] P1.1a: Add a migration and model for an active reservation associated with a gift and reserver, independent of events.
+- [x] P1.1b: Enforce at most one active reservation per gift in the database; remove reservations when the gift or reserver is deleted.
+- [x] P1.1c: Verify upgrade and downgrade behavior and existing gift/account deletion constraints.
 
 ### Step 1.2: Add authorized reservation operations
 
-- [ ] P1.2a: Add authenticated, CSRF-protected reserve and cancel operations scoped to an accessible participant wishlist. Validate the gift belongs to the target wishlist; reject owner actions and unauthorized access without disclosing reservation information.
-- [ ] P1.2b: Make creation atomic; return an explicit conflict when another user has reserved the item. Restrict cancellation to the current reserver.
-- [ ] P1.2c: Extend participant wishlist responses with anonymous status and current-user ownership only for eligible non-owner viewers. Keep all owner-facing projections and responses free of reservation data.
-- [ ] P1.2d: Preserve reservations on edits and reordering; delete them with their items without changing owner-facing responses or sending notifications.
-- [ ] P1.2e: Add focused API and database tests for access, owner denial, wrong wishlist/item, anonymity, global cross-event visibility, cancellation, and item deletion.
+- [x] P1.2a: Add authenticated, CSRF-protected reserve and cancel operations scoped to an accessible participant wishlist. Validate the gift belongs to the target wishlist; reject owner actions and unauthorized access without disclosing reservation information.
+- [x] P1.2b: Make creation atomic; return an explicit conflict when another user has reserved the item. Restrict cancellation to the current reserver.
+- [x] P1.2c: Extend participant wishlist responses with anonymous status and current-user ownership only for eligible non-owner viewers. Keep all owner-facing projections and responses free of reservation data.
+- [x] P1.2d: Preserve reservations on edits and reordering; delete them with their items without changing owner-facing responses or sending notifications.
+- [x] P1.2e: Add focused API and database tests for access, owner denial, wrong wishlist/item, anonymity, global cross-event visibility, cancellation, and item deletion.
 
 **Acceptance:** Authorized viewers can reserve and cancel; other viewers see anonymous state across events; owners receive no reservation information and normal owner operations are unchanged.
 
 ### Phase 1 Verification Checkpoint
 
-- [ ] Run targeted backend tests and migration checks, including database uniqueness and a PostgreSQL concurrent reservation test.
-- [ ] Inspect owner and non-owner response shapes and error paths for leaks.
+- [x] Run targeted backend tests and migration checks, including database uniqueness and a PostgreSQL concurrent reservation test.
+- [x] Inspect owner and non-owner response shapes and error paths for leaks.
+
+Verification on 2026-12-04: `pytest -q tests/test_reservations.py tests/test_wishlist.py tests/test_events.py tests/accounts/test_profile.py` passed (68 tests). An isolated PostgreSQL 17 container passed the reservation integration tests and existing full migration upgrade/downgrade test (3 tests); the competing requests were observed waiting on the advisory guard before release. Phase 2 access-revocation races remain untested and the safety gate must remain in place.
 
 ## Phase 2: Access-Loss and Lifecycle Safety
 

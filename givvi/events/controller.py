@@ -18,6 +18,8 @@ from givvi.errors import ApiError
 from givvi.events import services
 from givvi.models import Event
 from givvi.models import EventParticipant
+from givvi.models import Gift
+from givvi.models import GiftReservation
 from givvi.models import Wishlist
 from givvi.wishlists import services as wishlist_services
 
@@ -55,6 +57,33 @@ def event_period(event: Event) -> str:
     if event.exchange_date < today:
         return "past"
     return "ongoing" if event.exchange_date == today else "upcoming"
+
+
+def reservations_test_mode() -> bool:
+    return current_app.testing and current_app.config.get("RESERVATIONS_TEST_MODE", False)
+
+
+def participant_wishlist(
+    database: Session,
+    event_id: str,
+    participant_id: str,
+    user_id: str
+) -> tuple[Event, EventParticipant, Wishlist]:
+    is_member = database.scalar(select(EventParticipant.id).where(
+        EventParticipant.event_id == event_id, EventParticipant.user_id == user_id,
+    ))
+    participant = database.scalar(select(EventParticipant).where(
+        EventParticipant.id == participant_id,
+        EventParticipant.event_id == event_id,
+        EventParticipant.user_id.is_not(None),
+    ))
+    if not is_member or not participant:
+        raise ApiError("not_found", 404)
+    wishlist = database.scalar(select(Wishlist).where(Wishlist.user_id == participant.user_id))
+    event = database.get(Event, event_id)
+    if not wishlist or not event:
+        raise ApiError("not_found", 404)
+    return event, participant, wishlist
 
 
 @events.get("")
@@ -150,29 +179,53 @@ def delete_event(event_id: str) -> Response:
 @events.get("/<event_id>/participants/<participant_id>/wishlist")
 def get_participant_wishlist(event_id: str, participant_id: str) -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
+        if reservations_test_mode():
+            wishlist_services.lock_reservation_access(database)
         user = require_user(database)
-        is_member = database.scalar(select(EventParticipant.id).where(
-            EventParticipant.event_id == event_id, EventParticipant.user_id == user.id,
-        ))
-        participant = database.scalar(select(EventParticipant).where(
-            EventParticipant.id == participant_id,
-            EventParticipant.event_id == event_id,
-            EventParticipant.user_id.is_not(None),
-        ))
-        if not is_member or not participant:
-            raise ApiError("not_found", 404)
-        wishlist = database.scalar(select(Wishlist).where(Wishlist.user_id == participant.user_id))
-        if not wishlist:
-            raise ApiError("not_found", 404)
-        event = database.get(Event, event_id)
-        if not event:
-            raise ApiError("not_found", 404)
+        event, participant, wishlist = participant_wishlist(database, event_id, participant_id, user.id)
+        projected_gifts = (
+            wishlist_services.viewer_gifts(database, wishlist, user.id)
+            if reservations_test_mode() and wishlist.user_id != user.id else
+            [wishlist_services.gift_view(gift) for gift in wishlist_services.gifts(database, wishlist)]
+        )
         return jsonify(
             event={"id": event.id, "name": event.name, "budget": str(event.budget) if event.budget is not None else None,
                    "currency": event.currency},
             participant={"id": participant.id, "name": participant.name},
-            gifts=[wishlist_services.gift_view(gift) for gift in wishlist_services.gifts(database, wishlist)],
+            gifts=projected_gifts,
         )
+
+
+@events.route("/<event_id>/participants/<participant_id>/wishlist/gifts/<gift_id>/reservation", methods=["POST", "DELETE"])
+def gift_reservation(event_id: str, participant_id: str, gift_id: str) -> tuple[Response, int] | Response:
+    if not reservations_test_mode():
+        raise ApiError("not_found", 404)
+    with Session(current_app.extensions["database"]) as database, database.begin():
+        require_csrf(database)
+        wishlist_services.lock_reservation_access(database)
+        user = require_user(database)
+        _, _, wishlist = participant_wishlist(database, event_id, participant_id, user.id)
+        if wishlist.user_id == user.id:
+            raise ApiError("not_found", 404)
+        locked_wishlist = database.scalar(select(Wishlist).where(Wishlist.user_id == wishlist.user_id).with_for_update())
+        if not locked_wishlist:
+            raise ApiError("not_found", 404)
+        gift = database.scalar(select(Gift).where(
+            Gift.id == gift_id, Gift.wishlist_id == locked_wishlist.user_id,
+        ).with_for_update())
+        if not gift:
+            raise ApiError("not_found", 404)
+        reservation = database.get(GiftReservation, gift.id)
+        if request.method == "POST":
+            if reservation:
+                raise ApiError("gift_reserved", 409)
+            database.add(GiftReservation(gift_id=gift.id, reserver_id=user.id))
+            database.flush()
+            return jsonify(code="gift_reserved"), 201
+        if not reservation or reservation.reserver_id != user.id:
+            raise ApiError("not_found", 404)
+        database.delete(reservation)
+        return jsonify(code="reservation_cancelled")
 
 
 @events.patch("/<event_id>")
