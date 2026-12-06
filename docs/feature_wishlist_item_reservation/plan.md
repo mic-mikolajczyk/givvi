@@ -2,9 +2,9 @@
 
 ## Purpose and Authority
 
-Deliver the approved behavior in [spec.md](spec.md) as small, reviewable increments. [idea.md](idea.md) explains the problem and intended user experience. The feature specification governs product scope; this plan does not imply that any work has already been implemented or verified.
+Deliver the approved behavior in [spec.md](spec.md) as small, reviewable increments. [idea.md](idea.md) explains the problem and intended user experience. The feature specification governs product scope; phase checkpoints record implementation and verification progress.
 
-This is a dependency-ordered backlog, not a release schedule. It refines the existing wishlist and event behavior in the [main plan](../plan.md). The feature specification explicitly supersedes the main plan's instruction not to implement reservations for this feature.
+This is a dependency-ordered backlog, not a release schedule. It refines the existing wishlist and event behavior in the [main plan](../base_implementation/plan.md). The feature specification explicitly supersedes the main plan's instruction not to implement reservations for this feature.
 
 ## Implementation Principles
 
@@ -132,15 +132,25 @@ Verification on 2026-12-06: the full frontend unit suite passed (58 tests), and 
 
 ### Step 4.1: Verify the full contract
 
-- [ ] P4.1a: Run relevant backend/API, PostgreSQL concurrency, frontend, and browser suites; investigate regressions rather than weakening checks.
+- [x] P4.1a: Run relevant backend/API, PostgreSQL concurrency, frontend, and browser suites; investigate regressions rather than weakening checks.
 - [ ] P4.1b: Verify all acceptance criteria in [spec.md](spec.md), including simultaneous reservation attempts, deletion, loss of the final shared access path, and no reservation history.
 - [ ] P4.1c: Inspect owner-visible responses and interactions, viewer anonymity, server logs, and localized error messages for leaks.
-- [ ] P4.1d: Update relevant main specification, operating notes, and ADRs to reflect the delivered feature and any implementation decisions, without claiming tests or deployment that did not occur.
+- [x] P4.1d: Update relevant main specification, operating notes, and ADRs to reflect the delivered feature and any implementation decisions, without claiming tests or deployment that did not occur.
 
 ### Phase 4 Verification Checkpoint
 
-- [ ] Record the actual commands and results, including any unrun checks and limitations.
+- [x] Record the actual commands and results, including any unrun checks and limitations.
 - [ ] Demonstrate the feature and request user review before release.
+
+Phase 4 verification:
+
+- `.venv/bin/pytest -q`: 131 passed, 35 deselected. Renaming the PostgreSQL reservation test file resolved a duplicate module-name error during full collection.
+- `GIVVI_TEST_DATABASE_URL=<isolated PostgreSQL 17 URL> .venv/bin/pytest -m integration -q`: 35 passed, 131 deselected. The temporary database container was stopped afterward. This includes migration, recovery, and reservation/access concurrency tests.
+- `.venv/bin/pytest -q tests/test_reservations.py`: 19 passed, including anonymous response equality, state-independent unauthorized errors, structured request log redaction, and removal without queued notifications.
+- `.venv/bin/ruff check tests/test_reservations.py tests/integration/test_reservation_concurrency.py`: passed. Repository-wide `flake8` reports three pre-existing long lines in the reservation unit tests; repository-wide `isort --check-only` reports existing import-format mismatches, including those test files. Both issues are also present at the pre-Phase 4 baseline.
+- Frontend unit tests: 58 passed; production build and type-check passed. Frontend lint reported 0 errors and 157 existing warnings. The Playwright wishlist suite passed 12 English/Polish desktop/mobile cases against isolated PostgreSQL, including keyboard actions and overflow checks.
+
+The automated checks do not replace user review, a manual accessibility review (including assistive technology), verification of deployment-specific logs/telemetry, or the existing production deployment and release gates. The development server's raw-path access logs are not suitable for production. No deployment or release approval has occurred.
 
 ## Requirement Coverage
 

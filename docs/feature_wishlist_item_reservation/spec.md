@@ -4,7 +4,7 @@
 
 This specification defines the first release of secret, global reservations for wishlist items. A wishlist belongs to one account and is reused across events; a reservation belongs to an item, not an event or Secret Santa assignment.
 
-This feature specification supersedes the statements excluding reservation status in the [main product specification](../spec.md) for this feature only. Existing requirements remain in force unless this document explicitly refines them. The [implementation plan](plan.md) describes delivery, not additional product requirements.
+This feature specification refines the [main product specification](../base_implementation/spec.md) for this feature only. Existing requirements remain in force unless this document explicitly refines them. The [implementation plan](plan.md) describes delivery, not additional product requirements.
 
 ## 2. Product Goals
 

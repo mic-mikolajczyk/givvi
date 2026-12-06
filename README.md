@@ -12,8 +12,9 @@ Project verifies and indirectale measure how does AI affect software development
 
 Phases 0-6 are verified. Phase 7 operational-readiness work is implemented and locally exercised in part, but the production HTTPS smoke and external deployment/release gates remain open. No production deployment or release has occurred. Registration signs users in immediately without sending a verification email; password recovery and email-change confirmation remain supported.
 
-- [Product specification](docs/spec.md)
-- [Delivery plan](docs/plan.md)
+- [Product specification](docs/base_implementation/spec.md)
+- [Delivery plan](docs/base_implementation/plan.md)
+- Wishlist reservation [specification](docs/feature_wishlist_item_reservation/spec.md) and [plan](docs/feature_wishlist_item_reservation/plan.md)
 - [Architecture decisions](docs/adr.md)
 - [Operations and deployment guide](docs/operations.md)
 
@@ -131,10 +132,18 @@ Screenshots and failure traces are written under the ignored frontend test-resul
 
 1. Open Wishlist and add gifts with both unknown and known prices. Edit a gift, move gifts up and down, and delete one. Repeat in English and Polish; an unknown price should be explicit, and a known price must retain its selected EUR or PLN currency.
 2. Create an event with a budget and roster entries for at least two accounts. Invite both accounts and have each claim a roster entry; the organizer must claim an entry separately to participate.
-3. As a claimed participant, open the event and select another claimed participant's wishlist. Confirm the roster name and event budget are shown, account names/emails are not, and the view has no edit, reorder, delete, reservation, or purchase controls.
+3. As a claimed participant, open the event and select another claimed participant's wishlist. Confirm the roster name and event budget are shown, account names/emails are not, and the view has no edit, reorder, delete, or purchase controls. Eligible non-owner viewers can reserve available gifts.
 4. Check gifts above, equal to, and below the event budget in the matching currency, plus a gift in the other currency and an unknown-price gift. Only a matching-currency price above budget should be highlighted.
 5. As the admin, release a claim while drawing is disabled. Confirm the former member can no longer open event-scoped wishlists. Check the owner and participant views on desktop and a narrow mobile viewport in both languages.
 6. Run `uv run --locked pytest -q`, the PostgreSQL integration suite with `GIVVI_TEST_DATABASE_URL` configured, and `npm --prefix frontend test`. Review the Phase 4 checkpoint before authorizing Phase 5.
+
+## Wishlist Reservation Review
+
+1. Use three accounts with claimed entries in a shared event; add a gift as its owner. As another participant, reserve it.
+2. As the third participant, confirm the gift is anonymously reserved, without a cancel action or the reserver's identity. As the owner, check both Wishlist and the event-context self-view: neither shows reservation status or controls.
+3. Edit and reorder the gift as owner; the reservation remains. Cancel it as the reserver and confirm it becomes available. Repeat through another shared event, including an archived or cancelled event.
+4. Reserve the gift again. In writable events with drawing disabled, remove one shared claim or event and confirm the reservation remains while another shared event grants access. Remove the last access path and confirm it is released; restoring access does not restore the reservation.
+5. Review English and Polish on desktop and mobile, and consult the [feature plan](docs/feature_wishlist_item_reservation/plan.md) and [operations guide](docs/operations.md). Manual accessibility review, deployment, and release approval remain open.
 
 ## Phase 5 Review
 
@@ -162,7 +171,7 @@ Backups containing deleted profile data must expire within 30 days. Before resto
 
 ## Phase 7 Readiness
 
-The Phase 7 implementation has local test, container-build, dependency/image-scan, query/load, and isolated recovery evidence recorded in [the delivery plan](docs/plan.md) and [Session 7](SESSION_7.md). This is not a production-readiness or release approval. In particular, the API/web HTTPS smoke did not pass, and managed database TLS/roles, production SMTP, alert delivery, off-site backups and deletion-ledger retention, managed restore, manual accessibility review, and a closed-group pilot still require verification. Use the [operations guide](docs/operations.md) for deployment prerequisites and recovery procedures; do not deploy until the open gates are closed.
+The Phase 7 implementation has local test, container-build, dependency/image-scan, query/load, and isolated recovery evidence recorded in [the delivery plan](docs/base_implementation/plan.md) and [Session 7](SESSION_7.md). This is not a production-readiness or release approval. In particular, the API/web HTTPS smoke did not pass, and managed database TLS/roles, production SMTP, alert delivery, off-site backups and deletion-ledger retention, managed restore, manual accessibility review, and a closed-group pilot still require verification. Use the [operations guide](docs/operations.md) for deployment prerequisites and recovery procedures; do not deploy until the open gates are closed.
 
 ## Upgrading Existing Development Data
 

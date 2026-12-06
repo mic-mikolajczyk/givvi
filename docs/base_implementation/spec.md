@@ -4,7 +4,7 @@
 
 GIVVI is an invite-only, responsive web application for organizing Secret Santa exchanges among families and friends. Organizers create events, define the participant roster, and enable a private one-to-one gift assignment. Users maintain one wishlist that event participants can view.
 
-This document defines the first release (v1). Features listed as out of scope are not required for v1.
+This document defines the first release (v1). Features listed as out of scope are not required for v1. The later [wishlist reservation specification](../feature_wishlist_item_reservation/spec.md) refines the wishlist and read-only event rules below.
 
 ## 2. Product Goals
 
@@ -41,6 +41,7 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 - Secret Santa assignment generation and private participant reveal.
 - Wishlist create, read, update, delete, and priority ordering.
 - Event-scoped wishlist viewing and matching-currency budget highlighting.
+- Global, anonymous wishlist item reservations for eligible non-owner viewers.
 - Event archival, unarchival, and cancellation.
 - Responsive web interface for mobile and desktop browsers.
 
@@ -52,7 +53,7 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 - Guest participants without accounts.
 - Custom assignment exclusions or guarantees against repeated pairings across resets.
 - Currency conversion.
-- Global or event-scoped reservation and purchased markers.
+- Purchased or delivered markers.
 - Reminder emails, an in-app notification center, and organizer-triggered reminder messages.
 - Social sign-in, passwordless sign-in, and additional languages.
 - Registration email verification and verification-email resending.
@@ -82,9 +83,9 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 ### Event lifecycle and dashboard
 
 - Events are grouped as upcoming, ongoing, or past based on the exchange date in the event's time zone. The exchange date is ongoing on that date, upcoming before it, and past after it.
-- Past status does not make an event read-only. Archiving makes an event read-only for all participants. The admin may unarchive it.
+- Past status does not make an event read-only. Archiving makes event operations read-only for all participants. The admin may unarchive it. Global wishlist reservation actions remain available through an accessible archived event.
 - The dashboard shows the event details, roster, participant claim status, drawing status, and relevant pending states.
-- A cancelled event remains visible to its participants as read-only with a clear cancelled status. No new assignments are generated or revealed after cancellation.
+- A cancelled event remains visible to its participants as read-only with a clear cancelled status. No new assignments are generated or revealed after cancellation. Global wishlist reservation actions remain available through an accessible cancelled event.
 - The admin may permanently delete an event only when drawing is not enabled and drawing has not previously been enabled without a reset. Resetting returns the event to pre-draw deletion eligibility.
 - The event creator remains its sole admin; admin ownership cannot be transferred to a participant.
 
@@ -128,7 +129,7 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 - Participants cannot edit another user's wishlist.
 - Gift prices retain their own currency. When viewing a wishlist in an event, a gift is highlighted as over budget only when both its price and the event budget have the same currency and the gift price exceeds the budget.
 - No currency conversion is performed.
-- V1 does not expose reserved or purchased status.
+- Eligible non-owner viewers see anonymous global reservation status and can reserve available gifts or cancel their own reservations. Owners see no reservation status or controls. Purchased status is not exposed.
 
 ## 9. Primary Views and Navigation
 
@@ -156,7 +157,7 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 - Assignment recipients are visible only to the assigned participant. The event admin can see reveal status, not recipient identity.
 - Account email addresses and account names are not disclosed to other event members by default.
 - Invitation links must be revocable by the admin. A link cannot bypass account registration/login or create roster entries.
-- Wishlist reservation and purchase data is not part of v1.
+- Reservation status and reserver identity are not disclosed to the wishlist owner; other eligible viewers cannot identify the reserver. Purchase data is not collected.
 - On account deletion, remove the user's profile and wishlist and replace their identity in retained event history with a neutral deleted-user label. Preserve existing event assignments and do not disclose other participants' assignments.
 
 ## 12. Technical Direction
@@ -179,7 +180,7 @@ An account may claim at most one roster entry in an event, and a roster entry ma
 - An admin can explicitly reset an active draw even after reveals; the warning explains that previous recipients may already be known. Reset removes all assignments and restores setup/deletion eligibility.
 - Users can manage and prioritize wishlist gifts. Event participants can view them without editing them.
 - Over-budget highlighting is correct when gift and event currencies match and omitted when they differ.
-- Archived and cancelled events are read-only; past status alone does not make an event read-only.
+- Archived and cancelled events are read-only for event operations, but eligible viewers can manage global reservations through them; past status alone does not make an event read-only.
 - English and Polish are available in the application and transactional email, with English as the fallback.
 - Core flows work in supported mobile and desktop browsers.
 

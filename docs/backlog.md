@@ -34,14 +34,14 @@ This document contains a list of features and improvements that are planned for 
     **Description:** 
     - Who: User of the app
     - What: Currently, each user has one wishlist that can be shared through several events. When those events take place close together, different people may independently buy the same gift. The wishlist owner should still be surprised by the gifts they receive.
-    - How: Implement a reservation system that temporarily holds wishlist items for a specified duration.
-    - Why: To improve user experience and reduce the likelihood of overselling items from the wishlist.
+    - How: Allow eligible viewers to reserve wishlist items globally and anonymously without automatic expiry.
+    - Why: To reduce duplicate gifts while preserving the owner's surprise.
 
     **Status:** In Progress
 
     **Comments:**
     - Each item has at most one active reservation but each user can have multiple reservations across different items on single or multiple wishlists.
-    - Implementation planning and spec definition completed.
+    - Implementation is complete; feature review and release approval remain pending. See the [feature plan](feature_wishlist_item_reservation/plan.md).
 
 
 ## Backlog Items

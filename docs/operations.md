@@ -1,6 +1,6 @@
 # Operations and Deployment
 
-This guide describes the production Compose setup and recovery controls. It is not evidence that a provider is configured, a deployment has been tested, or a release is approved. Do not deploy until the open gates in [the delivery plan](plan.md) are closed.
+This guide describes the production Compose setup and recovery controls. It is not evidence that a provider is configured, a deployment has been tested, or a release is approved. Do not deploy until the open gates in [the delivery plan](base_implementation/plan.md) are closed.
 
 ## Prerequisites
 
@@ -67,6 +67,8 @@ docker compose -f deploy/compose.yaml up -d api web worker
 The migration command uses the separate `migration_database_url`. Run it before starting the new API and worker. Do not run migrations against a production database until the release and rollback have been reviewed.
 
 For the reservation-enabled release, drain traffic and stop all older API instances and other membership/account writers before applying the migration or starting the new API. Mixed-version writers do not share the reservation access lock and can leave stale reservations. Start only compatible writers before reopening traffic. Monitor lock waits and HTTP 503s: reservation access operations share a PostgreSQL advisory lock subject to the existing lock timeout.
+
+Restrict access to application and infrastructure logs. The application logs request route templates and HTTP statuses, not raw paths or reservation payloads; a status on the reservation route can still indicate an attempted action to a log reader. The supplied Gunicorn and Caddy configuration does not enable HTTP access logs. The Flask development server does log raw paths and must not be used for production. Before release, verify that any additional proxy, monitoring, error-reporting, or database logging does not expose reservation identifiers, request paths, or payloads to unauthorized people.
 
 Check public readiness and container status after deployment:
 

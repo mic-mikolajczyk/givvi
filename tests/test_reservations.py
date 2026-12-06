@@ -1,6 +1,7 @@
 from datetime import datetime
 from datetime import timezone
 from http import HTTPStatus
+import logging
 
 import pytest
 from sqlalchemy import select
@@ -8,8 +9,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from givvi.accounts.services import reapply_account_deletions
+from givvi.errors import JsonFormatter
 from givvi.events import services as event_services
 from givvi.models import AccountDeletionRecord
+from givvi.models import EmailMessage
 from givvi.models import GiftReservation
 from givvi.models import User
 
@@ -81,7 +84,7 @@ def test_reservations_are_global_anonymous_and_cancellable(reservation_context) 
     assert viewer.get(second).json["gifts"][0]["reservation"] == "mine"
     other_gift = other.get(second).json["gifts"][0]
     assert other_gift["reservation"] == "reserved"
-    assert set(other_gift) == set(gift) | {"reservation"}
+    assert other_gift == {**gift, "reservation": "reserved"}
     assert mutate(other, app, other_csrf, action).status_code == HTTPStatus.CONFLICT
     assert mutate(other, app, other_csrf, action, method="DELETE").status_code == HTTPStatus.NOT_FOUND
     assert mutate(viewer, app, csrf, action, method="DELETE").status_code == HTTPStatus.OK
@@ -125,6 +128,78 @@ def test_reservation_access_checks_precede_status_lookup(reservation_context) ->
     assert mutate(viewer, app, csrf, action).status_code == HTTPStatus.CREATED
     assert mutate(admin, app, admin_csrf, action).status_code == HTTPStatus.NOT_FOUND
     assert mutate(viewer, app, csrf, wrong_wishlist).status_code == HTTPStatus.NOT_FOUND
+
+
+def test_unauthorized_errors_are_independent_of_reservation_state(reservation_context) -> None:
+    app, users, events, gift = reservation_context
+    owner, owner_csrf = users["owner"]
+    admin, admin_csrf = users["admin"]
+    viewer, viewer_csrf = users["viewer"]
+    path = f"{wishlist_path(events[0])}/gifts/{gift['id']}/reservation"
+
+    def errors():
+        responses = [
+            mutate(owner, app, owner_csrf, path),
+            mutate(owner, app, owner_csrf, path, method="DELETE"),
+            mutate(admin, app, admin_csrf, path),
+        ]
+        return [(response.status_code, {key: value for key, value in response.json.items() if key != "request_id"})
+                for response in responses]
+
+    before = errors()
+    assert mutate(viewer, app, viewer_csrf, path).status_code == HTTPStatus.CREATED
+    assert errors() == before
+    assert all(status == HTTPStatus.NOT_FOUND for status, _ in before)
+
+
+def test_reservation_actions_do_not_log_private_identifiers(reservation_context, caplog) -> None:
+    app, users, events, gift = reservation_context
+    viewer, viewer_csrf = users["viewer"]
+    other, other_csrf = users["other"]
+    path = f"{wishlist_path(events[0])}/gifts/{gift['id']}/reservation"
+    with Session(app.extensions["database"]) as database:
+        viewer_id = database.scalar(select(User.id).where(User.email == "viewer@example.com"))
+        owner_id = database.scalar(select(User.id).where(User.email == "owner@example.com"))
+    assert viewer_id is not None and owner_id is not None
+
+    with caplog.at_level(logging.INFO, logger=app.logger.name):
+        assert mutate(viewer, app, viewer_csrf, path).status_code == HTTPStatus.CREATED
+        assert mutate(other, app, other_csrf, path).status_code == HTTPStatus.CONFLICT
+    records = [record for record in caplog.records if record.name == app.logger.name]
+    assert [record.status for record in records] == [HTTPStatus.CREATED, HTTPStatus.CONFLICT]
+    formatted = "\n".join(JsonFormatter().format(record) for record in records)
+    for private_value in (gift["id"], gift["name"], events[0][0], viewer_id, owner_id,
+                          "viewer@example.com", "owner@example.com"):
+        assert private_value not in formatted
+    assert all(record.route.endswith("/<gift_id>/reservation") for record in records)
+
+
+def test_cancellation_and_deletion_leave_no_history_or_notification(reservation_context) -> None:
+    app, users, events, gift = reservation_context
+    owner, owner_csrf = users["owner"]
+    viewer, viewer_csrf = users["viewer"]
+    other, other_csrf = users["other"]
+    path = f"{wishlist_path(events[0])}/gifts/{gift['id']}/reservation"
+    with Session(app.extensions["database"]) as database:
+        messages_before = list(database.scalars(select(EmailMessage.id)))
+
+    assert mutate(viewer, app, viewer_csrf, path).status_code == HTTPStatus.CREATED
+    edited = mutate(owner, app, owner_csrf, f"/api/wishlist/gifts/{gift['id']}", method="PATCH", body={
+        "name": "Revised gift", "description": "Revised description", "price": "12.50",
+        "currency": "PLN", "link": "https://example.com/gift",
+    })
+    assert edited.status_code == HTTPStatus.OK
+    assert viewer.get(wishlist_path(events[0])).json["gifts"][0]["reservation"] == "mine"
+    assert mutate(viewer, app, viewer_csrf, path, method="DELETE").status_code == HTTPStatus.OK
+    with Session(app.extensions["database"]) as database:
+        assert not list(database.scalars(select(GiftReservation)))
+    assert mutate(other, app, other_csrf, path).status_code == HTTPStatus.CREATED
+    deleted = mutate(owner, app, owner_csrf, f"/api/wishlist/gifts/{gift['id']}", method="DELETE")
+    assert deleted.status_code == HTTPStatus.OK
+    assert set(deleted.json) == {"code", "order_version"}
+    with Session(app.extensions["database"]) as database:
+        assert not list(database.scalars(select(GiftReservation)))
+        assert list(database.scalars(select(EmailMessage.id))) == messages_before
 
 
 @pytest.mark.parametrize("event_state", ["archive", "cancel"])
