@@ -31,9 +31,11 @@ from givvi.models import Event
 from givvi.models import EventAssignment
 from givvi.models import EventParticipant
 from givvi.models import Gift
+from givvi.models import GiftReservation
 from givvi.models import LoginSession
 from givvi.models import User
 from givvi.models import Wishlist
+from givvi.wishlists.services import lock_reservation_access
 
 POSTGRES_CLIENT_IMAGE = "postgres:17.6-bookworm"
 
@@ -93,7 +95,14 @@ def test_encrypted_restore_replays_deletions_and_previous_api(recovery_databases
         admin_id, deleted_id, other_id = [user.id for user in users]
         database.add_all([Wishlist(user_id=user.id) for user in users])
         database.flush()
-        database.add(Gift(wishlist_id=deleted_id, name="Synthetic private gift", position=0))
+        deleted_gift = Gift(wishlist_id=deleted_id, name="Synthetic private gift", position=0)
+        other_gift = Gift(wishlist_id=other_id, name="Synthetic retained gift", position=0)
+        database.add_all([deleted_gift, other_gift])
+        database.flush()
+        database.add_all([
+            GiftReservation(gift_id=deleted_gift.id, reserver_id=other_id),
+            GiftReservation(gift_id=other_gift.id, reserver_id=deleted_id),
+        ])
         event = Event(admin_id=admin_id, name="Synthetic restore", exchange_date=date(2026, 12, 20), time_zone="UTC")
         database.add(event)
         database.flush()
@@ -127,7 +136,10 @@ def test_encrypted_restore_replays_deletions_and_previous_api(recovery_databases
     archive.write_bytes(encryption.encrypt(postgres_client(source, "pg_dump")))
     archive.chmod(0o600)
     with source.app_context(), Session(source.extensions["database"]) as database, database.begin():
-        delete_account(database, database.get(User, deleted_id), {"current_password": password})
+        lock_reservation_access(database)
+        deleted_user = database.get(User, deleted_id)
+        assert deleted_user is not None
+        delete_account(database, deleted_user, {"current_password": password})
     ledger = source.test_cli_runner().invoke(args=["export-deletion-ledger"])
     assert ledger.exit_code == 0
 
@@ -144,6 +156,7 @@ def test_encrypted_restore_replays_deletions_and_previous_api(recovery_databases
                               (LoginSession, LoginSession.user_id), (AccountToken, AccountToken.user_id),
                               (EmailMessage, EmailMessage.user_id)):
             assert database.scalar(select(model).where(column == deleted_id)) is None
+        assert not list(database.scalars(select(GiftReservation)))
         participant = database.get(EventParticipant, deleted_participant_id)
         assert participant.name == "Deleted user"
         assert participant.user_id is None

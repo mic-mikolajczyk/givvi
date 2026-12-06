@@ -59,25 +59,20 @@ def event_period(event: Event) -> str:
     return "ongoing" if event.exchange_date == today else "upcoming"
 
 
-def reservations_test_mode() -> bool:
-    return current_app.testing and current_app.config.get("RESERVATIONS_TEST_MODE", False)
-
-
 def participant_wishlist(
     database: Session,
     event_id: str,
     participant_id: str,
     user_id: str
 ) -> tuple[Event, EventParticipant, Wishlist]:
-    is_member = database.scalar(select(EventParticipant.id).where(
-        EventParticipant.event_id == event_id, EventParticipant.user_id == user_id,
-    ))
     participant = database.scalar(select(EventParticipant).where(
         EventParticipant.id == participant_id,
         EventParticipant.event_id == event_id,
         EventParticipant.user_id.is_not(None),
     ))
-    if not is_member or not participant:
+    if not participant or not participant.user_id:
+        raise ApiError("not_found", 404)
+    if not database.scalar(select(wishlist_services.shared_wishlist_access(user_id, participant.user_id, event_id))):
         raise ApiError("not_found", 404)
     wishlist = database.scalar(select(Wishlist).where(Wishlist.user_id == participant.user_id))
     event = database.get(Event, event_id)
@@ -170,6 +165,7 @@ def cancel_event(event_id: str) -> Response:
 def delete_event(event_id: str) -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
         require_csrf(database)
+        wishlist_services.lock_reservation_access(database)
         user = require_user(database)
         event = get_admin_event(database, event_id, user.id, lock=True)
         services.delete_event(database, event)
@@ -179,13 +175,12 @@ def delete_event(event_id: str) -> Response:
 @events.get("/<event_id>/participants/<participant_id>/wishlist")
 def get_participant_wishlist(event_id: str, participant_id: str) -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
-        if reservations_test_mode():
-            wishlist_services.lock_reservation_access(database)
+        wishlist_services.lock_reservation_access(database)
         user = require_user(database)
         event, participant, wishlist = participant_wishlist(database, event_id, participant_id, user.id)
         projected_gifts = (
             wishlist_services.viewer_gifts(database, wishlist, user.id)
-            if reservations_test_mode() and wishlist.user_id != user.id else
+            if wishlist.user_id != user.id else
             [wishlist_services.gift_view(gift) for gift in wishlist_services.gifts(database, wishlist)]
         )
         return jsonify(
@@ -198,8 +193,6 @@ def get_participant_wishlist(event_id: str, participant_id: str) -> Response:
 
 @events.route("/<event_id>/participants/<participant_id>/wishlist/gifts/<gift_id>/reservation", methods=["POST", "DELETE"])
 def gift_reservation(event_id: str, participant_id: str, gift_id: str) -> tuple[Response, int] | Response:
-    if not reservations_test_mode():
-        raise ApiError("not_found", 404)
     with Session(current_app.extensions["database"]) as database, database.begin():
         require_csrf(database)
         wishlist_services.lock_reservation_access(database)
@@ -332,6 +325,7 @@ def preview_invitation(event_id: str) -> Response:
 def claim_event_participant(event_id: str) -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
         require_csrf(database)
+        wishlist_services.lock_reservation_access(database)
         user = require_user(database)
         event = database.scalar(select(Event).where(Event.id == event_id).with_for_update())
         if not event:
@@ -347,6 +341,7 @@ def claim_event_participant(event_id: str) -> Response:
 def release_event_claim(event_id: str, participant_id: str) -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
         require_csrf(database)
+        wishlist_services.lock_reservation_access(database)
         user = require_user(database)
         event = get_admin_event(database, event_id, user.id, lock=True)
         services.release_claim(database, event, participant_id)

@@ -41,7 +41,7 @@ This is a dependency-ordered backlog, not a release schedule. It refines the exi
 - [x] P0.1c: Identify owner-facing serializers, errors, polling, and gift deletion paths so that reservation data cannot leak through them.
 - [x] P0.1d: Design a transaction and lock ordering strategy that coordinates reservation creation with access removal and item deletion, including changes to different shared events.
 
-The findings and proposed transaction contract are recorded in [ADR-021](../adr.md#adr-021-global-wishlist-reservations--phase-0-proposal). The design requires user review and PostgreSQL race verification; it is not an implemented guarantee.
+The findings and transaction contract are recorded in [ADR-021](../adr.md#adr-021-global-wishlist-reservations--phase-0-proposal). Phase 2 implemented and tested the coordination strategy; release verification remains open.
 
 **Acceptance:** The implementation uses the same definition of wishlist access for reads, reservation actions, and loss-of-access cleanup. The concurrency strategy prevents a reservation from surviving loss of its final access path and avoids introducing unsafe lock ordering.
 
@@ -54,7 +54,7 @@ The findings and proposed transaction contract are recorded in [ADR-021](../adr.
 
 **Outcome:** The backend can safely create, display, and cancel a global reservation. Depends on Phase 0.
 
-**Interim safety gate:** The Phase 1 endpoints and viewer projection are available only when Flask is in testing mode and `RESERVATIONS_TEST_MODE` is enabled. They are unavailable in normal application operation until Phase 2 coordinates every membership-changing path and implements access-loss cleanup. The migration itself can be applied independently.
+**Interim safety gate:** Phase 1 initially restricted the endpoints and viewer projection to test mode. Phase 2 removed that gate after integrating access-loss cleanup; the participant interface remains a Phase 3 task.
 
 ### Step 1.1: Add reservation persistence
 
@@ -77,7 +77,7 @@ The findings and proposed transaction contract are recorded in [ADR-021](../adr.
 - [x] Run targeted backend tests and migration checks, including database uniqueness and a PostgreSQL concurrent reservation test.
 - [x] Inspect owner and non-owner response shapes and error paths for leaks.
 
-Verification on 2026-12-04: `pytest -q tests/test_reservations.py tests/test_wishlist.py tests/test_events.py tests/accounts/test_profile.py` passed (68 tests). An isolated PostgreSQL 17 container passed the reservation integration tests and existing full migration upgrade/downgrade test (3 tests); the competing requests were observed waiting on the advisory guard before release. Phase 2 access-revocation races remain untested and the safety gate must remain in place.
+Verification on 2026-12-04: `pytest -q tests/test_reservations.py tests/test_wishlist.py tests/test_events.py tests/accounts/test_profile.py` passed (68 tests). An isolated PostgreSQL 17 container passed the reservation integration tests and existing full migration upgrade/downgrade test (3 tests); the competing requests were observed waiting on the advisory guard before release. Phase 2 subsequently added access-revocation race verification.
 
 ## Phase 2: Access-Loss and Lifecycle Safety
 
@@ -85,23 +85,25 @@ Verification on 2026-12-04: `pytest -q tests/test_reservations.py tests/test_wis
 
 ### Step 2.1: Integrate access changes
 
-- [ ] P2.1a: Reevaluate affected reservations when claims, roster membership, events, or accounts are removed or changed. Delete only reservations whose reserver has no remaining shared-event access to the owner.
-- [ ] P2.1b: Preserve reservations when another access path remains, including an archived or cancelled event whose participant wishlist is readable. Do not release merely because an event ends, is archived, or is cancelled.
-- [ ] P2.1c: Integrate cleanup transactionally with the relevant membership mutations; retain consistent locking across access changes, creation, cancellation, and item/account deletion.
-- [ ] P2.1d: Verify restored access does not recreate a removed reservation and neither party's deletion leaves orphaned reservation data.
+- [x] P2.1a: Reevaluate affected reservations when claims, roster membership, events, or accounts are removed or changed. Delete only reservations whose reserver has no remaining shared-event access to the owner.
+- [x] P2.1b: Preserve reservations when another access path remains, including an archived or cancelled event whose participant wishlist is readable. Do not release merely because an event ends, is archived, or is cancelled.
+- [x] P2.1c: Integrate cleanup transactionally with the relevant membership mutations; retain consistent locking across access changes, creation, cancellation, and item/account deletion.
+- [x] P2.1d: Verify restored access does not recreate a removed reservation and neither party's deletion leaves orphaned reservation data.
 
 ### Step 2.2: Test lifecycle races
 
-- [ ] P2.2a: Test loss of one of multiple shared events and loss of the final access path, for both reserver-side and owner-side membership changes.
-- [ ] P2.2b: Test claim correction, participant removal, event deletion, and both account-deletion roles as applicable to existing flows.
-- [ ] P2.2c: Add PostgreSQL race tests for reservation creation versus final access removal, removal of different access paths concurrently, cancellation versus competing reservation, and item deletion versus reservation.
+- [x] P2.2a: Test loss of one of multiple shared events and loss of the final access path, for both reserver-side and owner-side membership changes.
+- [x] P2.2b: Test claim correction, participant removal, event deletion, and both account-deletion roles as applicable to existing flows.
+- [x] P2.2c: Add PostgreSQL race tests for reservation creation versus final access removal, removal of different access paths concurrently, cancellation versus competing reservation, and item deletion versus reservation.
 
 **Acceptance:** Cleanup is correct across all access paths and races; a reservation cannot survive loss of all access or be accidentally released while access remains.
 
 ### Phase 2 Verification Checkpoint
 
-- [ ] Run targeted lifecycle and PostgreSQL integration tests, including migration and account deletion regression coverage.
-- [ ] Verify archived and cancelled event access does not mutate event data.
+- [x] Run targeted lifecycle and PostgreSQL integration tests, including migration and account deletion regression coverage.
+- [x] Verify archived and cancelled event access does not mutate event data.
+
+Verification on 2026-12-06: targeted reservation, wishlist, event, and account tests passed (78 tests). An isolated PostgreSQL 17 container passed reservation, event and wishlist concurrency tests, migration checks, and encrypted restore/deletion-ledger replay (25 tests). Guarded races observed both requests waiting before release; the item-deletion race blocked both requests on the wishlist row. Existing frontend wishlist tests passed (7 tests). These checks do not replace Phase 3 UI or Phase 4 release verification.
 
 ## Phase 3: Participant Wishlist Experience
 
@@ -109,18 +111,20 @@ Verification on 2026-12-04: `pytest -q tests/test_reservations.py tests/test_wis
 
 ### Step 3.1: Add localized interaction
 
-- [ ] P3.1a: Add available, reserved-by-me, and anonymously reserved-by-another states to the participant wishlist, with reserve and own-cancellation controls.
-- [ ] P3.1b: Handle pending operations, errors, lost access, and reservation conflicts; refresh stale state after a conflict and integrate with existing polling.
-- [ ] P3.1c: Keep the owner's view and event-context self-view free of reservation controls and status; preserve existing owner edit, reorder, and deletion flows.
-- [ ] P3.1d: Add English and Polish text and verify accessible controls, keyboard interaction, and responsive layout.
-- [ ] P3.1e: Add focused frontend tests for status rendering, successful actions, conflict refresh, and secrecy in the owner view.
+- [x] P3.1a: Add available, reserved-by-me, and anonymously reserved-by-another states to the participant wishlist, with reserve and own-cancellation controls.
+- [x] P3.1b: Handle pending operations, errors, lost access, and reservation conflicts; refresh stale state after a conflict and integrate with existing polling.
+- [x] P3.1c: Keep the owner's view and event-context self-view free of reservation controls and status; preserve existing owner edit, reorder, and deletion flows.
+- [x] P3.1d: Add English and Polish text and verify accessible controls, keyboard interaction, and responsive layout.
+- [x] P3.1e: Add focused frontend tests for status rendering, successful actions, conflict refresh, and secrecy in the owner view.
 
 **Acceptance:** The existing wishlist view supports the agreed flows in both languages without adding an overview or notifications.
 
 ### Phase 3 Verification Checkpoint
 
-- [ ] Run targeted frontend tests, lint, type-check, and build.
-- [ ] Exercise desktop and mobile browser flows, including two shared events, owner secrecy, and an archived or cancelled event.
+- [x] Run targeted frontend tests, lint, type-check, and build.
+- [x] Exercise desktop and mobile browser flows, including two shared events, owner secrecy, and an archived or cancelled event.
+
+Verification on 2026-12-06: the full frontend unit suite passed (58 tests), and the build and type-check passed. Frontend lint completed with 0 errors and 157 existing warnings; lint on the changed wishlist files produced no warnings. The wishlist browser suite passed all 12 English/Polish desktop/mobile cases against an isolated PostgreSQL 17 database, including two shared read-only events, anonymous conflict refresh, owner secrecy, keyboard actions, and overflow checks. Full release and accessibility review remain Phase 4.
 
 ## Phase 4: Release Verification
 

@@ -25,9 +25,11 @@ from givvi.models import EmailMessage
 from givvi.models import Event
 from givvi.models import EventParticipant
 from givvi.models import Gift
+from givvi.models import GiftReservation
 from givvi.models import LoginSession
 from givvi.models import User
 from givvi.models import Wishlist
+from givvi.wishlists.services import lock_reservation_access
 
 MINIMUM_PASSWORD_LENGTH = 12
 MAXIMUM_PASSWORD_LENGTH = 128
@@ -218,6 +220,7 @@ def _erase_account_data(database: Session, user_id: str) -> None:
         invite_token_hash=None,
         invite_token_encrypted=None,
     ))
+    database.execute(delete(GiftReservation).where(GiftReservation.reserver_id == user_id))
     database.execute(delete(Gift).where(Gift.wishlist_id == user_id))
     database.execute(delete(Wishlist).where(Wishlist.user_id == user_id))
     database.execute(delete(LoginSession).where(LoginSession.user_id == user_id))
@@ -226,6 +229,7 @@ def _erase_account_data(database: Session, user_id: str) -> None:
 
 
 def reapply_account_deletions(database: Session) -> int:
+    lock_reservation_access(database)
     records = list(database.scalars(select(AccountDeletionRecord)))
     for record in records:
         _erase_account_data(database, record.user_id)

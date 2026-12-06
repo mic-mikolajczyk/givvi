@@ -23,6 +23,7 @@ from givvi.accounts.security import throttle
 from givvi.accounts.services import normalized_email
 from givvi.errors import ApiError
 from givvi.models import User
+from givvi.wishlists.services import lock_reservation_access
 
 accounts = Blueprint("accounts", __name__, url_prefix="/api/auth")
 
@@ -170,6 +171,7 @@ def email_change(database: Session, body: dict) -> tuple[Response, int]:
 def account_deletion() -> Response:
     with Session(current_app.extensions["database"]) as database, database.begin():
         require_csrf(database)
+        lock_reservation_access(database)
         user = require_user(database)
         throttle("account_deletion", user.email)
         services.delete_account(database, user, request_body())

@@ -66,6 +66,8 @@ docker compose -f deploy/compose.yaml up -d api web worker
 
 The migration command uses the separate `migration_database_url`. Run it before starting the new API and worker. Do not run migrations against a production database until the release and rollback have been reviewed.
 
+For the reservation-enabled release, drain traffic and stop all older API instances and other membership/account writers before applying the migration or starting the new API. Mixed-version writers do not share the reservation access lock and can leave stale reservations. Start only compatible writers before reopening traffic. Monitor lock waits and HTTP 503s: reservation access operations share a PostgreSQL advisory lock subject to the existing lock timeout.
+
 Check public readiness and container status after deployment:
 
 ```bash
@@ -108,6 +110,8 @@ Do not point this command at the live database. Verify deleted profiles, credent
 ## Application Rollback
 
 Keep the previous immutable API and web image tags available. If application behavior must be rolled back, restore those tags in the deployment environment and recreate the services. First verify that the previous application revision is compatible with the database schema after the migration. Prefer a forward corrective release if it is not. Do not assume a schema downgrade can restore deleted data or make a migration backward-compatible; use the tested isolated recovery procedure for database recovery.
+
+Do not run older membership/account writers alongside reservation-enabled writers. Rolling back to a revision without reservation coordination requires stopping all writers and an explicit decision about the active reservations; the reservation migration downgrade deletes them permanently. Do not resume a reservation-enabled revision with retained data after uncoordinated old-version writes without reconciling access first.
 
 ## Current Limitations
 

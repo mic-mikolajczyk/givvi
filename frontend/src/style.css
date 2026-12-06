@@ -144,6 +144,8 @@ h1 { font-size: 24px; font-weight: 700; margin: 0 0 24px; }
 .wishlist-gift.over-budget .gift-budget-warning { color: var(--danger); font-weight: 700; }
 .gift-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--accent); text-underline-offset: 3px; }
 .gift-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.reservation-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.reservation-status { color: #58655f; font-size: 14px; font-weight: 600; }
 .gift-form { max-width: 720px; }
 .gift-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .gift-form input, .gift-form select, .gift-form textarea { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 4px; background: #fff; font: inherit; }
@@ -164,6 +166,7 @@ h1 { font-size: 24px; font-weight: 700; margin: 0 0 24px; }
   .invitation-roster li { align-items: flex-start; flex-wrap: wrap; }
   .wishlist-gift { align-items: flex-start; flex-direction: column; }
   .gift-actions { align-self: flex-end; }
+  .reservation-controls { align-self: stretch; justify-content: space-between; }
   .gift-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

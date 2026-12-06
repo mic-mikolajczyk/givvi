@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Pencil, Plus, Save, Trash2, X } from '@lucide/vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
@@ -21,6 +21,10 @@ const event = ref<EventWishlistContext['event'] | null>(null)
 const participant = ref<EventWishlistContext['participant'] | null>(null)
 const loading = ref(true)
 const saving = ref(false)
+const reservingGiftId = ref('')
+let routeVersion = 0
+let disposed = false
+onScopeDispose(() => { disposed = true })
 const formOpen = ref(false)
 const editingGiftId = ref('')
 const error = ref('')
@@ -48,7 +52,7 @@ async function loadWishlist(signal?: AbortSignal, isCurrent: () => boolean = () 
         `/events/${eventId.value}/participants/${participantId.value}/wishlist`,
         undefined, true, 'POST', true, signal,
       )
-      if (!isCurrent()) return
+      if (!isCurrent()) return false
       event.value = payload.event
       participant.value = payload.participant
       gifts.value = payload.gifts
@@ -56,24 +60,58 @@ async function loadWishlist(signal?: AbortSignal, isCurrent: () => boolean = () 
       const payload = await request<{ gifts: GiftRecord[]; order_version: number }>(
         '/wishlist', undefined, true, 'POST', true, signal,
       )
-      if (!isCurrent()) return
+      if (!isCurrent()) return false
       gifts.value = payload.gifts
       orderVersion.value = payload.order_version
       event.value = null
       participant.value = null
     }
     error.value = ''
+    return true
   } catch (failure) {
-    if (!isCurrent()) return
+    if (!isCurrent()) return false
     error.value = failure instanceof ApiError ? failure.code : 'service_unavailable'
     if (['not_found', 'unauthenticated'].includes(error.value)) {
+      if (error.value === 'not_found' && participantView.value) error.value = 'wishlist_unavailable'
       gifts.value = []
       event.value = null
       participant.value = null
     }
     if (signal) throw failure
+    return false
   } finally {
     if (isCurrent()) loading.value = false
+  }
+}
+
+async function changeReservation(gift: GiftRecord) {
+  if (reservingGiftId.value || !participantView.value || !['available', 'mine'].includes(gift.reservation || '')) return
+  const expectedRoute = routeVersion
+  const expectedEvent = eventId.value
+  const expectedParticipant = participantId.value
+  const isCurrent = () => !disposed && routeVersion === expectedRoute &&
+    eventId.value === expectedEvent && participantId.value === expectedParticipant
+  const path = `/events/${eventId.value}/participants/${participantId.value}/wishlist/gifts/${gift.id}/reservation`
+  const method = gift.reservation === 'mine' ? 'DELETE' : 'POST'
+  reservingGiftId.value = gift.id
+  error.value = ''
+  notice.value = ''
+  try {
+    await request(path, {}, true, method)
+    if (isCurrent() && !await loadWishlist(undefined, isCurrent) && isCurrent()) {
+      gifts.value = gifts.value.map((item) => item.id === gift.id ? { ...item, reservation: undefined } : item)
+    }
+  } catch (failure) {
+    if (!isCurrent()) return
+    const code = failure instanceof ApiError ? failure.code : 'service_unavailable'
+    const refreshed = await loadWishlist(undefined, isCurrent)
+    if (refreshed && isCurrent()) {
+      error.value = code === 'not_found' ? 'reservation_unavailable' : code
+    } else if (isCurrent()) {
+      gifts.value = gifts.value.map((item) => item.id === gift.id ? { ...item, reservation: undefined } : item)
+    }
+  } finally {
+    if (isCurrent()) reservingGiftId.value = ''
   }
 }
 
@@ -182,6 +220,8 @@ function exceedsBudget(gift: GiftRecord): boolean {
 }
 
 watch([eventId, participantId], () => {
+  routeVersion += 1
+  reservingGiftId.value = ''
   formOpen.value = false
   resetForm()
   notice.value = ''
@@ -200,7 +240,7 @@ usePolling(() => `${eventId.value}/${participantId.value}`, async (signal, isCur
     loading.value = true
   }
   await loadWishlist(signal, isCurrent)
-}, { paused: () => saving.value || formOpen.value })
+}, { paused: () => saving.value || formOpen.value || Boolean(reservingGiftId.value) })
 </script>
 
 <template>
@@ -343,7 +383,7 @@ usePolling(() => `${eventId.value}/${participantId.value}`, async (signal, isCur
       </form>
 
       <p
-        v-if="!gifts.length"
+        v-if="!gifts.length && !error"
         class="empty-state"
       >
         <span>{{ t('noGifts') }}</span>
@@ -387,6 +427,26 @@ usePolling(() => `${eventId.value}/${participantId.value}`, async (signal, isCur
                 aria-hidden="true"
               />{{ t('openGiftLink') }}
             </a>
+          </div>
+          <div
+            v-if="participantView && gift.reservation"
+            class="reservation-controls"
+            :aria-busy="reservingGiftId === gift.id"
+          >
+            <span
+              class="reservation-status"
+              aria-live="polite"
+            >{{ t(gift.reservation === 'available' ? 'reservationAvailable' : gift.reservation === 'mine' ? 'reservationMine' : 'reservationReserved') }}</span>
+            <button
+              v-if="gift.reservation !== 'reserved'"
+              class="secondary-button reservation-button"
+              type="button"
+              :aria-label="`${t(gift.reservation === 'mine' ? 'cancelReservation' : 'reserveGift')} ${gift.name}`"
+              :disabled="Boolean(reservingGiftId)"
+              @click="changeReservation(gift)"
+            >
+              {{ reservingGiftId === gift.id ? t('working') : t(gift.reservation === 'mine' ? 'cancelReservation' : 'reserveGift') }}
+            </button>
           </div>
           <div
             v-if="!participantView"

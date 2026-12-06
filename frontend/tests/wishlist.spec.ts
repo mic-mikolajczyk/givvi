@@ -32,7 +32,8 @@ for (const language of ['en', 'pl'] as const) {
       remove: 'Usuń prezent',
     }
     await page.goto('/register')
-    await page.getByRole('combobox').selectOption(language)
+    const languageSwitch = page.getByRole('switch')
+    if (await languageSwitch.getAttribute('aria-checked') !== String(language === 'en')) await languageSwitch.click()
     await page.locator('input[name="name"]').fill('Wishlist owner')
     await page.locator('input[name="email"]').fill(`wishlist-${randomUUID()}@example.com`)
     await page.locator('input[name="password"]').fill('correct horse battery staple')
@@ -65,6 +66,102 @@ for (const language of ['en', 'pl'] as const) {
     await expect(page.getByText('First idea')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: test.info().outputPath(`wishlist-${language}.png`), fullPage: true })
+  })
+}
+
+for (const language of ['en', 'pl'] as const) {
+  test(`reservations stay anonymous across read-only events in ${language}`, async ({ page, browser }, testInfo) => {
+    const origin = `http://127.0.0.1:${process.env.GIVVI_E2E_WEB_PORT || '5173'}`
+    const copy = language === 'en' ? {
+      available: 'Available', mine: 'Reserved by you', reserved: 'Reserved',
+      reserve: 'Reserve', cancel: 'Cancel reservation', conflict: 'already reserved',
+    } : {
+      available: 'Dostępny', mine: 'Zarezerwowany przez Ciebie', reserved: 'Zarezerwowany',
+      reserve: 'Zarezerwuj', cancel: 'Anuluj rezerwację', conflict: 'już zarezerwowany',
+    }
+    const ownerCsrf = await register(page.request, origin, `reservation-owner-${randomUUID()}@example.com`, language)
+    const gift = await postJson(page.request, origin, '/wishlist/gifts', ownerCsrf, { name: 'A very thoughtful gift' })
+    const mobile = testInfo.project.name === 'mobile'
+    const contextOptions = { viewport: page.viewportSize() ?? undefined, isMobile: mobile, hasTouch: mobile }
+    const viewerContext = await browser.newContext(contextOptions)
+    const otherContext = await browser.newContext(contextOptions)
+    try {
+      const viewerApi = viewerContext.request
+      const otherApi = otherContext.request
+      const viewerCsrf = await register(viewerApi, origin, `reservation-viewer-${randomUUID()}@example.com`, language)
+      const otherCsrf = await register(otherApi, origin, `reservation-other-${randomUUID()}@example.com`, language)
+      const events: { id: string; ownerEntry: string; snapshot: unknown }[] = []
+      for (const state of ['archive', 'cancel']) {
+        const event = await postJson(page.request, origin, '/events', ownerCsrf, {
+          name: `Reservation ${state}`, exchange_date: '2026-12-20', time_zone: 'UTC',
+        })
+        const id = event.event.id as string
+        const entries: string[] = []
+        for (const name of ['Owner', 'Viewer', 'Other']) {
+          const entry = await postJson(page.request, origin, `/events/${id}/participants`, ownerCsrf, { name })
+          entries.push(entry.participant.id as string)
+        }
+        const invitation = await postJson(page.request, origin, `/events/${id}/invite-link`, ownerCsrf, {})
+        const token = new URL(invitation.link as string).hash.slice('#token='.length)
+        for (const [api, csrf, participant] of [
+          [page.request, ownerCsrf, entries[0]],
+          [viewerApi, viewerCsrf, entries[1]],
+          [otherApi, otherCsrf, entries[2]],
+        ] as const) {
+          await postJson(api, origin, `/events/${id}/claim`, csrf, { participant_id: participant, token })
+        }
+        await postJson(page.request, origin, `/events/${id}/${state}`, ownerCsrf, {})
+        const snapshot = await (await page.request.get(`${origin}/api/events/${id}`)).json()
+        events.push({ id, ownerEntry: entries[0], snapshot })
+      }
+
+      const wishlist = (index: number) => `/events/${events[index].id}/participants/${events[index].ownerEntry}/wishlist`
+      const viewerPage = await viewerContext.newPage()
+      const otherPage = await otherContext.newPage()
+      await viewerPage.goto(wishlist(0))
+      await otherPage.goto(wishlist(1))
+      await expect(viewerPage.locator('.reservation-status')).toHaveText(copy.available)
+      await expect(otherPage.locator('.reservation-status')).toHaveText(copy.available)
+
+      await otherPage.route('**/reservation', async (route) => {
+        await postJson(viewerApi, origin, `${wishlist(0)}/gifts/${gift.gift.id}/reservation`, viewerCsrf, {})
+        await route.continue()
+      }, { times: 1 })
+      await otherPage.getByRole('button', { name: `${copy.reserve} A very thoughtful gift` }).click()
+      await expect(otherPage.getByRole('alert')).toContainText(copy.conflict)
+      await expect(otherPage.locator('.reservation-status')).toHaveText(copy.reserved)
+      await expect(otherPage.locator('.reservation-controls button')).toHaveCount(0)
+
+      await viewerPage.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(viewerPage.locator('.reservation-status')).toHaveText(copy.mine)
+      await viewerPage.goto(wishlist(1))
+      const cancel = viewerPage.getByRole('button', { name: `${copy.cancel} A very thoughtful gift` })
+      await cancel.focus()
+      await viewerPage.keyboard.press('Enter')
+      await expect(viewerPage.locator('.reservation-status')).toHaveText(copy.available)
+      const reserve = viewerPage.getByRole('button', { name: `${copy.reserve} A very thoughtful gift` })
+      await reserve.focus()
+      await viewerPage.keyboard.press('Enter')
+      await expect(viewerPage.locator('.reservation-status')).toHaveText(copy.mine)
+
+      await page.goto(wishlist(1))
+      await expect(page.getByText('A very thoughtful gift')).toBeVisible()
+      await expect(page.locator('.reservation-controls')).toHaveCount(0)
+      await page.goto('/wishlist')
+      await expect(page.locator('.reservation-controls')).toHaveCount(0)
+      const ownerPayload = await (await page.request.get(`${origin}/api/wishlist`)).json()
+      expect(ownerPayload.gifts[0]).not.toHaveProperty('reservation')
+      for (const event of events) {
+        const current = await (await page.request.get(`${origin}/api/events/${event.id}`)).json()
+        expect(current).toEqual(event.snapshot)
+      }
+      for (const browserPage of [page, viewerPage, otherPage]) {
+        expect(await browserPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      }
+    } finally {
+      await viewerContext.close()
+      await otherContext.close()
+    }
   })
 }
 

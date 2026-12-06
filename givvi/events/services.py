@@ -26,6 +26,7 @@ from givvi.models import EventAssignment
 from givvi.models import EventDraw
 from givvi.models import EventParticipant
 from givvi.models import User
+from givvi.wishlists import services as wishlist_services
 
 MAX_ROSTER_ENTRIES = 100
 MAX_EVENT_BUDGET = Decimal("999999.99")
@@ -304,8 +305,15 @@ def cancel_event(database: Session, event: Event) -> None:
 def delete_event(database: Session, event: Event) -> None:
     if event.drawing_enabled or event.drawing_ever_enabled:
         raise ApiError("event_delete_blocked", 409)
+    affected_user_ids = {
+        user_id for user_id in database.scalars(select(EventParticipant.user_id).where(
+            EventParticipant.event_id == event.id, EventParticipant.user_id.is_not(None),
+        )) if user_id is not None
+    }
     database.execute(delete(EmailMessage).where(EmailMessage.event_id == event.id))
     database.delete(event)
+    database.flush()
+    wishlist_services.remove_inaccessible_reservations(database, affected_user_ids)
 
 
 def add_participant(database: Session, event: Event, name: object) -> EventParticipant:
@@ -409,7 +417,10 @@ def release_claim(database: Session, event: Event, participant_id: str) -> None:
         raise ApiError("not_found", 404)
     if participant.user_id is None:
         raise ApiError("participant_not_claimed", 409)
+    affected_user_id = participant.user_id
     participant.user_id = None
+    database.flush()
+    wishlist_services.remove_inaccessible_reservations(database, {affected_user_id})
 
 
 def ensure_valid_local_time(exchange_date: date, exchange_time: time | None, time_zone: str) -> None:

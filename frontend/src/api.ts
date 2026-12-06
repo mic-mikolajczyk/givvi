@@ -29,6 +29,7 @@ export interface GiftRecord {
   currency: 'EUR' | 'PLN' | null
   link: string | null
   position: number
+  reservation?: 'available' | 'mine' | 'reserved'
 }
 
 export interface EventRecord {

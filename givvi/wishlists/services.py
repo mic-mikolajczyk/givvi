@@ -2,12 +2,19 @@ from decimal import Decimal
 from decimal import InvalidOperation
 from urllib.parse import urlsplit
 
+from sqlalchemy import delete
 from sqlalchemy import func
+from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy import update
+from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import Exists
 
 from givvi.errors import ApiError
+from givvi.models import EventParticipant
 from givvi.models import Gift
 from givvi.models import GiftReservation
 from givvi.models import User
@@ -25,6 +32,32 @@ def lock_reservation_access(database: Session) -> None:
         database.execute(select(func.pg_advisory_xact_lock(RESERVATION_LOCK_NAMESPACE, RESERVATION_LOCK_KEY)))
     elif dialect != "sqlite":
         raise RuntimeError(f"Reservation locking is not supported for {dialect}")
+
+
+def shared_wishlist_access(
+    viewer_id: str | ColumnElement[str] | InstrumentedAttribute[str],
+    owner_id: str | ColumnElement[str] | InstrumentedAttribute[str],
+    event_id: str | None = None
+) -> Exists:
+    viewer = aliased(EventParticipant)
+    owner = aliased(EventParticipant)
+    query = select(viewer.id).join(owner, owner.event_id == viewer.event_id).where(
+        viewer.user_id == viewer_id,
+        owner.user_id == owner_id,
+    )
+    if event_id is not None:
+        query = query.where(viewer.event_id == event_id)
+    return query.correlate(Gift, GiftReservation).exists()
+
+
+def remove_inaccessible_reservations(database: Session, affected_user_ids: set[str]) -> None:
+    if not affected_user_ids:
+        return
+    inaccessible = select(GiftReservation.gift_id).join(Gift, Gift.id == GiftReservation.gift_id).where(
+        or_(GiftReservation.reserver_id.in_(affected_user_ids), Gift.wishlist_id.in_(affected_user_ids)),
+        ~shared_wishlist_access(GiftReservation.reserver_id, Gift.wishlist_id),
+    )
+    database.execute(delete(GiftReservation).where(GiftReservation.gift_id.in_(inaccessible)))
 
 
 def wishlist_for_user(database: Session, user: User, lock: bool = False) -> Wishlist:
